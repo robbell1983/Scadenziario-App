@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Scadenziario">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>Scadenziario - Debiti e Entrate</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --danger: #ef4444;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; padding: 16px 16px 88px; background: var(--bg); color: var(--text); }
+    h1, h2, h3, p { margin-top: 0; }
+    .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+    .header h1 { margin: 0; font-size: 1.4rem; }
+    .grid-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stat-card, .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; }
+    .stat-card { padding: 14px; }
+    .stat-card span { display: block; margin-bottom: 4px; color: var(--muted); font-size: .78rem; }
+    .stat-card strong { font-size: 1.15rem; }
+    .card { padding: 16px; margin-bottom: 20px; }
+    .text-danger { color: var(--danger); }
+    .text-success { color: var(--success); }
+    .text-warning { color: var(--warning); }
+    .tabs { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 16px; }
+    .tab-btn { flex: 0 0 auto; padding: 10px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--muted); font-weight: 700; cursor: pointer; }
+    .tab-btn.active { border-color: var(--primary); background: var(--primary); color: white; }
+    .section { display: none; }
+    .section.active { display: block; }
+    .form-group { margin-bottom: 12px; }
+    label { display: block; margin-bottom: 4px; color: var(--muted); font-size: .85rem; }
+    input, select { width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: #0f172a; color: white; font-size: 1rem; }
+    .btn { width: 100%; margin-top: 6px; padding: 12px; border: 0; border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer; }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-outline { border: 1px solid var(--border); background: transparent; color: var(--text); }
+    .btn-danger { background: rgba(239,68,68,.12); color: var(--danger); }
+    .month-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .month-nav h3 { margin: 0; text-transform: capitalize; }
+    .month-nav button { padding: 8px 14px; border: 0; border-radius: 8px; background: var(--border); color: white; font-weight: 700; cursor: pointer; }
+    .month-summary { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 12px; color: var(--muted); font-size: .85rem; }
+    .item-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+    .item-row:last-child { border-bottom: 0; }
+    .item-info { min-width: 0; }
+    .item-info strong { display: block; overflow-wrap: anywhere; }
+    .item-info small { color: var(--muted); font-size: .8rem; }
+    .badge { margin-left: 6px; padding: 3px 8px; border-radius: 6px; font-size: .72rem; font-weight: 700; }
+    .badge-debt { background: rgba(239,68,68,.2); color: var(--danger); }
+    .badge-inc { background: rgba(16,185,129,.2); color: var(--success); }
+    .check-btn { flex: 0 0 28px; width: 28px; height: 28px; border: 2px solid var(--muted); border-radius: 50%; background: transparent; color: transparent; font-weight: 800; cursor: pointer; }
+    .check-btn.paid { border-color: var(--success); background: var(--success); color: white; }
+    .paid-text { opacity: .5; text-decoration: line-through; }
+    .manage-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; }
+    .delete-btn { width: auto; margin: 0; padding: 8px 10px; }
+    .chart-container { position: relative; width: 100%; height: 240px; }
+    .empty { padding: 24px 8px; color: var(--muted); text-align: center; }
+    @media (max-width: 420px) {
+      body { padding-inline: 10px; }
+      .month-summary { font-size: .78rem; }
+      .stat-card strong { font-size: 1rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="header"><h1>📊 Piano Debiti &amp; Entrate</h1></header>
+
+  <div class="grid-stats">
+    <div class="stat-card"><span>Debito Residuo Totale</span><strong id="stat-total-debt" class="text-danger">€ 0,00</strong></div>
+    <div class="stat-card"><span>Fine Tutti i Debiti</span><strong id="stat-end-date" class="text-success">-</strong></div>
+    <div class="stat-card"><span>Uscite Questo Mese</span><strong id="stat-month-out" class="text-warning">€ 0,00</strong></div>
+    <div class="stat-card"><span>Saldo Netto Mese</span><strong id="stat-month-net">€ 0,00</strong></div>
+  </div>
+
+  <nav class="tabs" aria-label="Navigazione">
+    <button class="tab-btn active" data-tab="calendar">📅 Scadenziario</button>
+    <button class="tab-btn" data-tab="charts">📈 Grafici</button>
+    <button class="tab-btn" data-tab="add">➕ Aggiungi</button>
+    <button class="tab-btn" data-tab="manage">⚙️ Voci &amp; Backup</button>
+  </nav>
+
+  <main>
+    <section id="tab-calendar" class="section active">
+      <div class="card">
+        <div class="month-nav">
+          <button id="prev-month" type="button" aria-label="Mese precedente">◀</button>
+          <h3 id="current-month-label"></h3>
+          <button id="next-month" type="button" aria-label="Mese successivo">▶</button>
+        </div>
+        <div class="month-summary">
+          <span>Entrate: <strong id="m-in" class="text-success">€ 0,00</strong></span>
+          <span>Uscite: <strong id="m-out" class="text-danger">€ 0,00</strong></span>
+          <span>Bilancio: <strong id="m-bal">€ 0,00</strong></span>
+        </div>
+        <div id="schedule-list"></div>
+      </div>
+    </section>
+
+    <section id="tab-charts" class="section">
+      <div class="card">
+        <h3>📉 Estinzione Debito Residuo</h3>
+        <p style="color:var(--muted);font-size:.8rem">Mostra come scende il debito totale mese dopo mese fino a zero.</p>
+        <div class="chart-container"><canvas id="debt-chart"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>⚖️ Entrate vs Uscite</h3>
+        <p style="color:var(--muted);font-size:.8rem">Confronto dei prossimi 12 mesi.</p>
+        <div class="chart-container"><canvas id="cashflow-chart"></canvas></div>
+      </div>
+    </section>
+
+    <section id="tab-add" class="section">
+      <div class="card">
+        <h3>Nuova Rata, Spesa o Entrata</h3>
+        <div class="form-group">
+          <label for="item-type">Tipo</label>
+          <select id="item-type"><option value="debt">🔴 Debito / Rata / Spesa (Uscita)</option><option value="income">🟢 Stipendio / Entrata</option></select>
+        </div>
+        <div class="form-group"><label for="item-name">Nome</label><input id="item-name" type="text" placeholder="Es. Rata Auto"></div>
+        <div class="form-group"><label for="item-amount">Importo (€)</label><input id="item-amount" type="number" min="0.01" step="0.01" placeholder="Es. 300"></div>
+        <div class="form-group"><label for="item-start">Prima scadenza / Data inizio</label><input id="item-start" type="date"></div>
+        <div class="form-group"><label for="item-end">Ultima scadenza / Data fine</label><input id="item-end" type="date"></div>
+        <div class="form-group">
+          <label for="item-freq">Frequenza</label>
+          <select id="item-freq">
+            <option value="1">Mensile (ogni mese)</option>
+            <option value="2">Bimestrale (ogni 2 mesi)</option>
+            <option value="3">Trimestrale (ogni 3 mesi)</option>
+            <option value="6">Semestrale (ogni 6 mesi)</option>
+            <option value="12">Annuale</option>
+            <option value="0">Singola (una sola volta)</option>
+          </select>
+        </div>
+        <button id="save-item" class="btn btn-primary" type="button">Salva nel Calendario</button>
+      </div>
+    </section>
+
+    <section id="tab-manage" class="section">
+      <div class="card"><h3>Elenco Voci Inserite</h3><div id="items-list"></div></div>
+      <div class="card">
+        <h3>Backup &amp; Ripristino Dati</h3>
+        <p style="color:var(--muted);font-size:.8rem">I dati sono salvati sul dispositivo. Esportali periodicamente per sicurezza.</p>
+        <button id="export-data" class="btn btn-outline" type="button">⬇️ Esporta Backup (JSON)</button>
+        <input id="import-file" type="file" accept="application/json,.json" hidden>
+        <button id="import-data" class="btn btn-outline" type="button">⬆️ Ripristina Backup</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_ITEMS = "fin_items";
+    const STORAGE_PAID = "fin_paid";
+    let items = readJson(STORAGE_ITEMS, []);
+    let paidMap = readJson(STORAGE_PAID, {});
+    let viewDate = new Date();
+    viewDate.setDate(1);
+    let debtChart = null;
+    let cashflowChart = null;
+
+    function readJson(key, fallback) {
+      try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+      catch (_) { return fallback; }
+    }
+
+    function saveData() {
+      localStorage.setItem(STORAGE_ITEMS, JSON.stringify(items));
+      localStorage.setItem(STORAGE_PAID, JSON.stringify(paidMap));
+      renderAll();
+    }
+
+    function formatEuro(value) {
+      return new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(value);
+    }
+
+    function monthKey(date) {
+      return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
+    }
+
+    function parseDate(value) {
+      return new Date(value + "T00:00:00");
+    }
+
+    function generateOccurrences() {
+      const occurrences = [];
+      items.forEach(item => {
+        const start = parseDate(item.start);
+        const end = item.freq === 0 ? new Date(start) : parseDate(item.end);
+        const step = Number(item.freq);
+        let current = new Date(start);
+        while (current <= end) {
+          const ym = monthKey(current);
+          const date = ym + "-" + String(current.getDate()).padStart(2, "0");
+          const occId = item.id + "_" + date;
+          occurrences.push({ ...item, occId, date, ym, paid: !!paidMap[occId] });
+          if (step === 0) break;
+          current = new Date(current.getFullYear(), current.getMonth() + step, current.getDate());
+        }
+      });
+      return occurrences.sort((a, b) => a.date.localeCompare(b.date));
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll(".section").forEach(section => section.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(button => button.classList.remove("active"));
+      document.getElementById("tab-" + tabId).classList.add("active");
+      document.querySelector(`[data-tab="${tabId}"]`).classList.add("active");
+      if (tabId === "charts") renderCharts();
+    }
+
+    function renderCalendar() {
+      const ym = monthKey(viewDate);
+      document.getElementById("current-month-label").textContent =
+        viewDate.toLocaleDateString("it-IT", { month: "long", year: "numeric" });
+      const monthOccurrences = generateOccurrences().filter(item => item.ym === ym);
+      let incoming = 0, outgoing = 0;
+      const list = document.getElementById("schedule-list");
+
+      if (!monthOccurrences.length) {
+        list.innerHTML = '<div class="empty">Nessuna scadenza in questo mese.</div>';
+      } else {
+        list.innerHTML = monthOccurrences.map(item => {
+          if (item.type === "income") incoming += item.amount;
+          else outgoing += item.amount;
+          const badgeClass = item.type === "income" ? "badge-inc" : "badge-debt";
+          const badgeText = item.type === "income" ? "Entrata" : "Uscita";
+          const paidClass = item.paid ? "paid" : "";
+          const paidText = item.paid ? "paid-text" : "";
+          return `<div class="item-row">
+            <div class="item-info ${paidText}">
+              <strong>${escapeHtml(item.name)} <span class="badge ${badgeClass}">${badgeText}</span></strong>
+              <small>${formatEuro(item.amount)} · ${new Date(item.date + "T00:00:00").toLocaleDateString("it-IT")}</small>
+            </div>
+            <button class="check-btn ${paidClass}" type="button" data-occ="${escapeHtml(item.occId)}" aria-label="Segna come pagato">${item.paid ? "✓" : ""}</button>
+          </div>`;
+        }).join("");
+      }
+
+      document.getElementById("m-in").textContent = formatEuro(incoming);
+      document.getElementById("m-out").textContent = formatEuro(outgoing);
+      const balance = incoming - outgoing;
+      const balanceEl = document.getElementById("m-bal");
+      balanceEl.textContent = formatEuro(balance);
+      balanceEl.className = balance >= 0 ? "text-success" : "text-danger";
+
+      list.querySelectorAll("[data-occ]").forEach(button => {
+        button.addEventListener("click", () => {
+          const occId = button.dataset.occ;
+          paidMap[occId] = !paidMap[occId];
+          saveData();
+        });
+      });
+    }
+
+    function renderStats() {
+      const today = new Date();
+      const todayKey = monthKey(today);
+      const occurrences = generateOccurrences();
+      const unpaidDebts = occurrences.filter(item => item.type === "debt" && !item.paid);
+      const totalDebt = unpaidDebts.reduce((sum, item) => sum + item.amount, 0);
+      const monthItems = occurrences.filter(item => item.ym === todayKey);
+      const monthOut = monthItems.filter(item => item.type === "debt").reduce((sum, item) => sum + item.amount, 0);
+      const monthIn = monthItems.filter(item => item.type === "income").reduce((sum, item) => sum + item.amount, 0);
+
+      document.getElementById("stat-total-debt").textContent = formatEuro(totalDebt);
+      document.getElementById("stat-month-out").textContent = formatEuro(monthOut);
+      const net = monthIn - monthOut;
+      const netEl = document.getElementById("stat-month-net");
+      netEl.textContent = formatEuro(net);
+      netEl.className = net >= 0 ? "text-success" : "text-danger";
+
+      const endDates = items.filter(item => item.type === "debt").map(item => parseDate(item.end));
+      const endDate = endDates.length ? new Date(Math.max(...endDates.map(date => date.getTime()))) : null;
+      document.getElementById("stat-end-date").textContent = endDate
+        ? endDate.toLocaleDateString("it-IT", { month: "short", year: "numeric" })
+        : "-";
+    }
+
+    function renderItems() {
+      const list = document.getElementById("items-list");
+      if (!items.length) {
+        list.innerHTML = '<div class="empty">Nessuna voce inserita.</div>';
+        return;
+      }
+      list.innerHTML = items.map(item => {
+        const badgeClass = item.type === "income" ? "badge-inc" : "badge-debt";
+        const badgeText = item.type === "income" ? "Entrata" : "Uscita";
+        return `<div class="item-row manage-row">
+          <div class="item-info"><strong>${escapeHtml(item.name)} <span class="badge ${badgeClass}">${badgeText}</span></strong>
+          <small>${formatEuro(item.amount)} · dal ${parseDate(item.start).toLocaleDateString("it-IT")}${item.freq === 0 ? "" : " al " + parseDate(item.end).toLocaleDateString("it-IT")}</small></div>
+          <button class="btn btn-danger delete-btn" type="button" data-delete="${escapeHtml(item.id)}">Elimina</button>
+        </div>`;
+      }).join("");
+      list.querySelectorAll("[data-delete]").forEach(button => {
+        button.addEventListener("click", () => {
+          if (!confirm("Eliminare questa voce e tutte le sue scadenze?")) return;
+          items = items.filter(item => item.id !== button.dataset.delete);
+          saveData();
+        });
+      });
+    }
+
+    function renderCharts() {
+      if (typeof Chart === "undefined") return;
+      const months = [];
+      const incomes = [];
+      const outs = [];
+      const debtBalances = [];
+      const occurrences = generateOccurrences();
+
+      const cursor = new Date(viewDate.getFullYear(), viewDate.getMonth(), 1);
+      let runningDebt = occurrences.filter(item => item.type === "debt").reduce((sum, item) => sum + item.amount, 0);
+
+      for (let i = 0; i < 12; i++) {
+        const ym = monthKey(cursor);
+        const monthItems = occurrences.filter(item => item.ym === ym);
+        const income = monthItems.filter(item => item.type === "income").reduce((sum, item) => sum + item.amount, 0);
+        const outgoing = monthItems.filter(item => item.type === "debt").reduce((sum, item) => sum + item.amount, 0);
+        months.push(cursor.toLocaleDateString("it-IT", { month: "short", year: "2-digit" }));
+        incomes.push(income);
+        outs.push(outgoing);
+        runningDebt = Math.max(0, runningDebt - outgoing);
+        debtBalances.push(runningDebt);
+        cursor.setMonth(cursor.getMonth() + 1);
+      }
+
+      const chartOptions = {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: "#94a3b8" } } },
+        scales: {
+          x: { ticks: { color: "#94a3b8" }, grid: { color: "#334155" } },
+          y: { ticks: { color: "#94a3b8", callback: value => formatEuro(value) }, grid: { color: "#334155" } }
+        }
+      };
+      if (debtChart) debtChart.destroy();
+      debtChart = new Chart(document.getElementById("debt-chart"), {
+        type: "line",
+        data: { labels: months, datasets: [{ label: "Debito residuo", data: debtBalances, borderColor: "#ef4444", backgroundColor: "rgba(239,68,68,.15)", fill: true, tension: .25 }] },
+        options: chartOptions
+      });
+      if (cashflowChart) cashflowChart.destroy();
+      cashflowChart = new Chart(document.getElementById("cashflow-chart"), {
+        type: "bar",
+        data: {
+          labels: months,
+          datasets: [
+            { label: "Entrate", data: incomes, backgroundColor: "#10b981" },
+            { label: "Uscite", data: outs, backgroundColor: "#ef4444" }
+          ]
+        },
+        options: chartOptions
+      });
+    }
+
+    function escapeHtml(value) {
+      const div = document.createElement("div");
+      div.textContent = String(value);
+      return div.innerHTML;
+    }
+
+    function renderAll() {
+      renderCalendar();
+      renderStats();
+      renderItems();
+      if (document.getElementById("tab-charts").classList.contains("active")) renderCharts();
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(button => {
+      button.addEventListener("click", () => switchTab(button.dataset.tab));
+    });
+    document.getElementById("prev-month").addEventListener("click", () => {
+      viewDate.setMonth(viewDate.getMonth() - 1);
+      renderCalendar();
+    });
+    document.getElementById("next-month").addEventListener("click", () => {
+      viewDate.setMonth(viewDate.getMonth() + 1);
+      renderCalendar();
+    });
+    document.getElementById("save-item").addEventListener("click", () => {
+      const type = document.getElementById("item-type").value;
+      const name = document.getElementById("item-name").value.trim();
+      const amount = Number(document.getElementById("item-amount").value);
+      const start = document.getElementById("item-start").value;
+      let end = document.getElementById("item-end").value;
+      const freq = Number(document.getElementById("item-freq").value);
+      if (!name || !Number.isFinite(amount) || amount <= 0 || !start) {
+        alert("Compila nome, importo e data di inizio.");
+        return;
+      }
+      if (freq !== 0 && !end) {
+        alert("Inserisci la data di ultima scadenza.");
+        return;
+      }
+      if (parseDate(end || start) < parseDate(start)) {
+        alert("La data di fine non può precedere la data di inizio.");
+        return;
+      }
+      if (freq === 0) end = start;
+      items.push({ id: Date.now().toString(), type, name, amount, start, end, freq });
+      document.getElementById("item-name").value = "";
+      document.getElementById("item-amount").value = "";
+      saveData();
+      alert("Voce aggiunta con successo!");
+    });
+    document.getElementById("export-data").addEventListener("click", () => {
+      const payload = JSON.stringify({ items, paidMap }, null, 2);
+      const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "scadenziario-backup.json";
+      link.click();
+      URL.revokeObjectURL(url);
+    });
+    document.getElementById("import-data").addEventListener("click", () => document.getElementById("import-file").click());
+    document.getElementById("import-file").addEventListener("change", event => {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const backup = JSON.parse(reader.result);
+          if (!Array.isArray(backup.items) || typeof backup.paidMap !== "object") throw new Error("Formato non valido");
+          items = backup.items;
+          paidMap = backup.paidMap;
+          saveData();
+          alert("Backup ripristinato con successo!");
+        } catch (_) {
+          alert("Il file selezionato non è un backup valido.");
+        }
+        event.target.value = "";
+      };
+      reader.readAsText(file);
+    });
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
